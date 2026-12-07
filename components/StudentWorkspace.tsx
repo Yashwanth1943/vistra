@@ -81,7 +81,15 @@ export function StudentWorkspace({
     <div className="ws-grid">
       {/* Active Code Playground Draft & Saved Experiments */}
       <div className="ws-card">
-        <div className="dbg-bar-sub">SAVED EXPERIMENTS &amp; DRAFTS</div>
+        <div className="ws-card-head">
+          <div>
+            <span className="vistra-kicker">EXPERIMENTS &amp; DRAFTS</span>
+            <h2>Saved Work</h2>
+          </div>
+          <span className="ws-count-pill">
+            {(draft ? 1 : 0) + projects.length + debugExps.length}
+          </span>
+        </div>
         <div className="ws-list">
           {draft ? (
             <div className="ws-row">
@@ -98,7 +106,7 @@ export function StudentWorkspace({
                   setDraft(null);
                 }}
               >
-                <Trash2 size={13} />
+                <Trash2 size={14} />
               </button>
             </div>
           ) : (
@@ -128,7 +136,7 @@ export function StudentWorkspace({
                 aria-label={`Delete project ${proj.name}`}
                 onClick={() => setProjects(deleteBuilderProject(proj.id))}
               >
-                <Trash2 size={13} />
+                <Trash2 size={14} />
               </button>
             </div>
           ))}
@@ -152,7 +160,13 @@ export function StudentWorkspace({
 
       {/* Bookmarked Concepts */}
       <div className="ws-card">
-        <div className="dbg-bar-sub">BOOKMARKED CONCEPTS ({favoriteConcepts.length})</div>
+        <div className="ws-card-head">
+          <div>
+            <span className="vistra-kicker">SAVED REFERENCES</span>
+            <h2>Bookmarked Concepts</h2>
+          </div>
+          <span className="ws-count-pill">{favoriteConcepts.length}</span>
+        </div>
         {favoriteConcepts.length > 0 ? (
           <div className="ws-concepts-strip">
             {favoriteConcepts.map((c) => (
@@ -168,9 +182,9 @@ export function StudentWorkspace({
           </div>
         ) : (
           <div className="ws-empty-box">
-            <p className="ws-empty">No bookmarked concepts yet. Star any topic in Concept Reference.</p>
-            <button type="button" className="reset-button" onClick={() => onNavigate('Learn')}>
-              Open Concept Reference <ArrowRight size={13} />
+            <p className="ws-empty">No bookmarked concepts yet. Star any concept you inspect to save it here.</p>
+            <button type="button" className="reset-button" onClick={() => onNavigate('Visual Labs')}>
+              Explore Visual Labs <ArrowRight size={13} />
             </button>
           </div>
         )}
@@ -182,7 +196,13 @@ export function StudentWorkspace({
     <div className="ws-grid">
       {/* Recently Visited Labs */}
       <div className="ws-card">
-        <div className="dbg-bar-sub">RECENTLY VISITED LABS</div>
+        <div className="ws-card-head">
+          <div>
+            <span className="vistra-kicker">SESSION HISTORY</span>
+            <h2>Recently Visited Labs</h2>
+          </div>
+          <span className="ws-count-pill">{recentLabs.length}</span>
+        </div>
         {recentLabs.length > 0 ? (
           <div className="ws-list">
             {recentLabs.map((item) => (
@@ -203,15 +223,23 @@ export function StudentWorkspace({
             ))}
           </div>
         ) : (
-          <p className="ws-empty">Open any lab or playground and your recent sessions will appear here.</p>
+          <div className="ws-empty-box">
+            <p className="ws-empty">Open any lab or playground and your recent sessions will appear here.</p>
+          </div>
         )}
       </div>
 
       {/* Recent Concepts & Feedback Log */}
       <div className="ws-card">
-        <div className="dbg-bar-sub">RECENT CONCEPTS &amp; FEEDBACK</div>
+        <div className="ws-card-head">
+          <div>
+            <span className="vistra-kicker">CONCEPTS &amp; NOTES</span>
+            <h2>Recent Concepts &amp; Feedback</h2>
+          </div>
+          <span className="ws-count-pill">{recentConcepts.length + feedbackList.length}</span>
+        </div>
         {recentConcepts.length > 0 && (
-          <div className="ws-concepts-strip" style={{ marginBottom: 12 }}>
+          <div className="ws-concepts-strip">
             {recentConcepts.map((c) => (
               <button
                 key={`rec-${c.id}`}
@@ -237,7 +265,9 @@ export function StudentWorkspace({
             ))}
           </div>
         ) : (
-          <p className="ws-empty">No feedback submitted yet. Use Send feedback in any lab.</p>
+          <div className="ws-empty-box">
+            <p className="ws-empty">No feedback submitted yet. Use Send feedback in any lab.</p>
+          </div>
         )}
       </div>
     </div>

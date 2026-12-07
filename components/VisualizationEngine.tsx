@@ -377,3 +377,35 @@ export function DualCodeOutput({
     </div>
   );
 }
+
+export type LiveMetric = {
+  label: string;
+  value: string;
+  accent?: 'cyan' | 'violet' | 'neutral';
+};
+
+export function MeasurementStrip({
+  title = 'LIVE MEASUREMENTS',
+  metrics,
+}: {
+  title?: string;
+  metrics: LiveMetric[];
+}) {
+  if (metrics.length === 0) return null;
+  return (
+    <div className="viz-telemetry-strip" aria-label={title}>
+      <span className="viz-telemetry-kicker">{title}</span>
+      <div className="viz-telemetry-grid">
+        {metrics.map((m) => (
+          <div
+            key={m.label}
+            className={`viz-telemetry-cell accent-${m.accent ?? 'neutral'}`}
+          >
+            <small>{m.label}</small>
+            <strong>{m.value}</strong>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}

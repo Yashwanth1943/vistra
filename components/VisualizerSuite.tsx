@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Sparkles } from 'lucide-react';
 import { motion } from 'motion/react';
 import {
@@ -17,6 +17,7 @@ import { StackingContextStudio } from './StackingContextStudio';
 import {
   CountControl,
   LabHeader,
+  MeasurementStrip,
   NumberControl,
   RangeControl,
   SegmentedControl,
@@ -92,6 +93,70 @@ function FlexboxLab() {
   const [preset, setPreset] = useState('');
   const [compare, setCompare] = useState(false);
   const [compareJustify, setCompareJustify] = useState('center');
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const flexStageRef = useRef<HTMLDivElement>(null);
+  const [flexMetrics, setFlexMetrics] = useState({
+    containerMain: 0,
+    containerCross: 0,
+    selectedW: 0,
+    selectedH: 0,
+    freeSpace: 0,
+    computedFlex: '0 1 100px',
+  });
+
+  const safeSelectedIdx = Math.min(selectedIdx, Math.max(0, v.itemCount - 1));
+
+  const measureFlexStage = useCallback(() => {
+    const el = flexStageRef.current;
+    if (!el) return;
+    const cs = window.getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    const isRow = !v.direction.startsWith('column');
+    const padStart = parseFloat(isRow ? cs.paddingLeft : cs.paddingTop) || 0;
+    const padEnd = parseFloat(isRow ? cs.paddingRight : cs.paddingBottom) || 0;
+    const crossPadStart = parseFloat(isRow ? cs.paddingTop : cs.paddingLeft) || 0;
+    const crossPadEnd = parseFloat(isRow ? cs.paddingBottom : cs.paddingRight) || 0;
+    const innerMain = Math.max(0, (isRow ? rect.width : rect.height) - padStart - padEnd);
+    const innerCross = Math.max(0, (isRow ? rect.height : rect.width) - crossPadStart - crossPadEnd);
+
+    const items = Array.from(el.querySelectorAll<HTMLElement>('[data-flex-item]'));
+    const gapVal = isRow ? parseFloat(cs.columnGap) || 0 : parseFloat(cs.rowGap) || 0;
+    const itemsMain = items.reduce((sum, node) => {
+      const r = node.getBoundingClientRect();
+      return sum + (isRow ? r.width : r.height);
+    }, 0);
+    const totalGaps = Math.max(0, items.length - 1) * gapVal;
+    const freeSpace = Math.round(innerMain - (itemsMain + totalGaps));
+
+    const target = items[safeSelectedIdx] ?? items[0];
+    const tRect = target?.getBoundingClientRect();
+    const tCs = target ? window.getComputedStyle(target) : null;
+
+    setFlexMetrics({
+      containerMain: Math.round(innerMain),
+      containerCross: Math.round(innerCross),
+      selectedW: Math.round(tRect?.width ?? 0),
+      selectedH: Math.round(tRect?.height ?? 0),
+      freeSpace,
+      computedFlex: tCs ? `${tCs.flexGrow} ${tCs.flexShrink} ${tCs.flexBasis}` : '—',
+    });
+  }, [v.direction, safeSelectedIdx]);
+
+  useEffect(() => {
+    const el = flexStageRef.current;
+    const raf = window.requestAnimationFrame(measureFlexStage);
+    const timer = window.setTimeout(measureFlexStage, 220);
+    let ro: ResizeObserver | null = null;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measureFlexStage);
+      ro.observe(el);
+    }
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+      ro?.disconnect();
+    };
+  }, [measureFlexStage, v, compare]);
 
   const set = <K extends keyof typeof flexDefaults>(
     key: K,
@@ -209,6 +274,7 @@ function FlexboxLab() {
         </div>
       )}
       <div
+        ref={!label || label === 'A' ? flexStageRef : undefined}
         className="flex-axis-stage"
         style={{
           display: v.display as 'flex' | 'inline-flex',
@@ -226,12 +292,17 @@ function FlexboxLab() {
         <div className="flex-axis-arrow cross">Cross axis</div>
         {Array.from({ length: v.itemCount }, (_, index) => {
           const variedH = v.variedSizes ? [56, 86, 68, 96, 62, 78, 64, 88][index % 8] : undefined;
+          const isSelected = index === safeSelectedIdx;
           return (
-            <motion.div
+            <motion.button
+              type="button"
+              data-flex-item={index}
+              onClick={() => setSelectedIdx(index)}
               layout
               transition={{ duration: MOTION_TIMING.fast, ease: MOTION_EASE }}
               key={index}
-              className={`flex-axis-item ${index === 0 ? 'featured' : ''}`}
+              aria-pressed={isSelected}
+              className={`flex-axis-item ${index === 0 ? 'featured' : ''} ${isSelected ? 'is-selected' : ''}`}
               style={
                 index === 0
                   ? {
@@ -245,8 +316,8 @@ function FlexboxLab() {
               }
             >
               <strong>{String(index + 1).padStart(2, '0')}</strong>
-              <small>{index === 0 ? 'Featured' : 'Item'}</small>
-            </motion.div>
+              <small>{index === 0 ? 'Featured' : isSelected ? 'Selected' : 'Item'}</small>
+            </motion.button>
           );
         })}
       </div>
@@ -323,6 +394,30 @@ function FlexboxLab() {
             renderStage(v.justify)
           )}
 
+          <MeasurementStrip
+            title="REAL DOM MEASUREMENTS (CLICK ANY ITEM)"
+            metrics={[
+              {
+                label: 'Container (Main × Cross)',
+                value: `${flexMetrics.containerMain} × ${flexMetrics.containerCross}px`,
+              },
+              {
+                label: `Item ${String(safeSelectedIdx + 1).padStart(2, '0')} Rendered`,
+                value: `${flexMetrics.selectedW} × ${flexMetrics.selectedH}px`,
+                accent: 'cyan',
+              },
+              {
+                label: flexMetrics.freeSpace >= 0 ? 'Free Main Space' : 'Main Overflow',
+                value: `${flexMetrics.freeSpace >= 0 ? '+' : ''}${flexMetrics.freeSpace}px`,
+                accent: flexMetrics.freeSpace < 0 ? 'violet' : 'cyan',
+              },
+              {
+                label: `Item ${String(safeSelectedIdx + 1).padStart(2, '0')} flex`,
+                value: flexMetrics.computedFlex,
+              },
+            ]}
+          />
+
           <div className="property-explain">
             <Sparkles size={16} />
             <p>
@@ -364,6 +459,8 @@ const gridDefaults = {
   featuredCol: 'auto',
   featuredRow: 'auto',
   featuredArea: 'auto',
+  justifySelf: 'stretch',
+  alignSelf: 'stretch',
 };
 
 const gridInitialCss = `.grid {
@@ -384,6 +481,8 @@ const gridInitialCss = `.grid {
   grid-column: auto;
   grid-row: auto;
   grid-area: auto;
+  justify-self: stretch;
+  align-self: stretch;
 }`;
 
 const buildGridHtml = (count: number) =>
@@ -401,6 +500,68 @@ function GridLab() {
   const [preset, setPreset] = useState('');
   const [compare, setCompare] = useState(false);
   const [compareCols, setCompareCols] = useState('1fr 2fr 1fr');
+  const [selectedIdx, setSelectedIdx] = useState(0);
+  const gridStageRef = useRef<HTMLDivElement>(null);
+  const [gridMetrics, setGridMetrics] = useState({
+    colTracks: [] as string[],
+    rowTracks: [] as string[],
+    containerW: 0,
+    containerH: 0,
+    selectedW: 0,
+    selectedH: 0,
+    selectedJustifySelf: 'auto',
+    selectedAlignSelf: 'auto',
+  });
+
+  const safeSelectedIdx = Math.min(selectedIdx, Math.max(0, g.itemCount - 1));
+
+  const measureGridStage = useCallback(() => {
+    const el = gridStageRef.current;
+    if (!el) return;
+    const cs = window.getComputedStyle(el);
+    const rect = el.getBoundingClientRect();
+    const parseTracks = (raw: string) =>
+      raw
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean)
+        .map((val) => {
+          const n = parseFloat(val);
+          return Number.isFinite(n) ? `${Math.round(n)}px` : val;
+        });
+
+    const items = Array.from(el.querySelectorAll<HTMLElement>('[data-grid-item]'));
+    const target = items[safeSelectedIdx] ?? items[0];
+    const tRect = target?.getBoundingClientRect();
+    const tCs = target ? window.getComputedStyle(target) : null;
+
+    setGridMetrics({
+      colTracks: parseTracks(cs.gridTemplateColumns),
+      rowTracks: parseTracks(cs.gridTemplateRows),
+      containerW: Math.round(rect.width),
+      containerH: Math.round(rect.height),
+      selectedW: Math.round(tRect?.width ?? 0),
+      selectedH: Math.round(tRect?.height ?? 0),
+      selectedJustifySelf: tCs?.justifySelf ?? 'auto',
+      selectedAlignSelf: tCs?.alignSelf ?? 'auto',
+    });
+  }, [safeSelectedIdx]);
+
+  useEffect(() => {
+    const el = gridStageRef.current;
+    const raf = window.requestAnimationFrame(measureGridStage);
+    const timer = window.setTimeout(measureGridStage, 220);
+    let ro: ResizeObserver | null = null;
+    if (el && typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(measureGridStage);
+      ro.observe(el);
+    }
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+      ro?.disconnect();
+    };
+  }, [measureGridStage, g, compare]);
 
   const set = <K extends keyof typeof gridDefaults>(
     key: K,
@@ -438,6 +599,8 @@ function GridLab() {
       featuredCol: ft['grid-column'] ?? prev.featuredCol,
       featuredRow: ft['grid-row'] ?? prev.featuredRow,
       featuredArea: ft['grid-area'] ?? prev.featuredArea,
+      justifySelf: ft['justify-self'] ?? prev.justifySelf,
+      alignSelf: ft['align-self'] ?? prev.alignSelf,
     }));
   };
 
@@ -477,7 +640,16 @@ function GridLab() {
           <code>grid-template-columns: {cols}</code>
         </div>
       )}
+      {(!label || label === 'A') && gridMetrics.colTracks.length > 0 && (
+        <div className="viz-track-readout" aria-label="Computed column tracks">
+          <span>TRACK WIDTHS:</span>
+          {gridMetrics.colTracks.map((w, i) => (
+            <code key={`${w}-${i}`}>Col {i + 1}: {w}</code>
+          ))}
+        </div>
+      )}
       <div
+        ref={!label || label === 'A' ? gridStageRef : undefined}
         className="grid-lines-stage"
         style={{
           height: 300,
@@ -497,7 +669,8 @@ function GridLab() {
       >
         {Array.from({ length: g.itemCount }, (_, index) => {
           const areaNames = ['header', 'sidebar', 'main', 'footer'];
-          const itemStyle: React.CSSProperties | undefined =
+          const isSelected = index === safeSelectedIdx;
+          const baseStyle: React.CSSProperties | undefined =
             g.areasMode === 'layout'
               ? { gridArea: areaNames[index] ?? 'auto' }
               : index === 0
@@ -505,20 +678,28 @@ function GridLab() {
                   gridColumn: g.featuredCol !== 'auto' ? g.featuredCol : undefined,
                   gridRow: g.featuredRow !== 'auto' ? g.featuredRow : undefined,
                   gridArea: g.featuredArea !== 'auto' ? g.featuredArea : undefined,
+                  justifySelf: g.justifySelf,
+                  alignSelf: g.alignSelf,
                 }
+              : isSelected
+              ? { justifySelf: g.justifySelf, alignSelf: g.alignSelf }
               : undefined;
           return (
-            <motion.div
+            <motion.button
+              type="button"
+              data-grid-item={index}
+              onClick={() => setSelectedIdx(index)}
+              aria-pressed={isSelected}
               layout
               transition={{ duration: MOTION_TIMING.fast, ease: MOTION_EASE }}
               key={index}
-              className={`grid-lines-item ${index === 0 ? 'featured' : ''}`}
-              style={itemStyle}
+              className={`grid-lines-item ${index === 0 ? 'featured' : ''} ${isSelected ? 'is-selected' : ''}`}
+              style={baseStyle}
             >
               <small>
                 {g.areasMode === 'layout' ? areaNames[index] ?? `Item ${index + 1}` : `Item ${String(index + 1).padStart(2, '0')}`}
               </small>
-            </motion.div>
+            </motion.button>
           );
         })}
       </div>
@@ -609,6 +790,8 @@ function GridLab() {
           <SelectControl label="grid-column (Item 01)" value={g.featuredCol} options={['auto', 'span 2', '1 / 3', '2 / 4', '1 / -1']} onChange={(val) => set('featuredCol', val, '.item--featured', 'grid-column', val)} />
           <SelectControl label="grid-row (Item 01)" value={g.featuredRow} options={['auto', 'span 2', '1 / 3']} onChange={(val) => set('featuredRow', val, '.item--featured', 'grid-row', val)} />
           <SelectControl label="grid-area (Item 01)" value={g.featuredArea} options={['auto', '1 / 1 / 3 / 3']} onChange={(val) => set('featuredArea', val, '.item--featured', 'grid-area', val)} />
+          <SegmentedControl label={`justify-self (Item ${String(safeSelectedIdx + 1).padStart(2, '0')})`} value={g.justifySelf} options={['stretch', 'start', 'center', 'end']} onChange={(val) => set('justifySelf', val, '.item--featured', 'justify-self', val)} />
+          <SegmentedControl label={`align-self (Item ${String(safeSelectedIdx + 1).padStart(2, '0')})`} value={g.alignSelf} options={['stretch', 'start', 'center', 'end']} onChange={(val) => set('alignSelf', val, '.item--featured', 'align-self', val)} />
         </aside>
 
         <div className="visual-workspace">
@@ -625,6 +808,30 @@ function GridLab() {
           ) : (
             renderGridStage(g.columns)
           )}
+
+          <MeasurementStrip
+            title="COMPUTED GRID TELEMETRY (CLICK ANY ITEM)"
+            metrics={[
+              {
+                label: 'Grid Container',
+                value: `${gridMetrics.containerW} × ${gridMetrics.containerH}px`,
+              },
+              {
+                label: `Item ${String(safeSelectedIdx + 1).padStart(2, '0')} Rendered`,
+                value: `${gridMetrics.selectedW} × ${gridMetrics.selectedH}px`,
+                accent: 'cyan',
+              },
+              {
+                label: 'justify-self / align-self',
+                value: `${gridMetrics.selectedJustifySelf} / ${gridMetrics.selectedAlignSelf}`,
+                accent: 'violet',
+              },
+              {
+                label: 'Computed Row Tracks',
+                value: gridMetrics.rowTracks.join(' · ') || '—',
+              },
+            ]}
+          />
 
           <LiveExperimentEditor
             html={html}
@@ -733,6 +940,23 @@ function BoxModelLab() {
   };
 
   const current = calc(b.sizing);
+  const borderBoxRef = useRef<HTMLDivElement>(null);
+  const [domBoxRect, setDomBoxRect] = useState({ w: 0, h: 0 });
+
+  useEffect(() => {
+    const measure = () => {
+      const el = borderBoxRef.current;
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      setDomBoxRect({ w: Math.round(r.width), h: Math.round(r.height) });
+    };
+    const raf = window.requestAnimationFrame(measure);
+    const t = window.setTimeout(measure, 220);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t);
+    };
+  }, [b, compare]);
 
   const renderBox = (sizing: 'border-box' | 'content-box', badge?: string) => {
     const m = calc(sizing);
@@ -747,6 +971,7 @@ function BoxModelLab() {
           <motion.div className="box-margin-layer" animate={{ padding: Math.min(b.margin, 44) }} transition={{ duration: MOTION_TIMING.fast, ease: MOTION_EASE }}>
             <span className="layer-caption margin-caption">MARGIN {b.margin}px</span>
             <motion.div
+              ref={!badge || badge === 'border-box' ? borderBoxRef : undefined}
               className="box-border-layer"
               animate={{ borderWidth: b.borderWidth, borderRadius: b.borderRadius }}
               style={{ borderStyle: b.borderStyle }}
@@ -813,11 +1038,15 @@ function BoxModelLab() {
             renderBox(b.sizing)
           )}
 
-          <div className="dimension-breakdown">
-            <div><span>Content</span><strong>{current.contentW} × {current.contentH}px</strong></div>
-            <div><span>Border box</span><strong>{current.borderBoxW} × {current.borderBoxH}px</strong></div>
-            <div><span>Total with margin</span><strong>{current.borderBoxW + b.margin * 2} × {current.borderBoxH + b.margin * 2}px</strong></div>
-          </div>
+          <MeasurementStrip
+            title="DECLARED VS COMPUTED & RENDERED"
+            metrics={[
+              { label: 'Declared CSS width × height', value: `${b.width} × ${b.height}px` },
+              { label: 'Computed Content Box', value: `${current.contentW} × ${current.contentH}px`, accent: 'violet' },
+              { label: 'Rendered Border Box (DOM)', value: `${domBoxRect.w || current.borderBoxW} × ${domBoxRect.h || current.borderBoxH}px`, accent: 'cyan' },
+              { label: 'Total With Margin', value: `${current.borderBoxW + b.margin * 2} × ${current.borderBoxH + b.margin * 2}px` },
+            ]}
+          />
 
           <LiveExperimentEditor
             html={html}
@@ -870,6 +1099,35 @@ function PositionLab() {
   const [p, setP] = useState(posDefaults);
   const [css, setCss] = useState(posInitialCss);
   const [html, setHtml] = useState(posInitialHtml);
+  const parentRef = useRef<HTMLDivElement>(null);
+  const targetRef = useRef<HTMLDivElement>(null);
+  const [posMetrics, setPosMetrics] = useState({
+    dx: 0,
+    dy: 0,
+    computedPos: 'relative',
+    computedZ: '2',
+  });
+
+  useEffect(() => {
+    const measure = () => {
+      const pr = parentRef.current?.getBoundingClientRect();
+      const tr = targetRef.current?.getBoundingClientRect();
+      const cs = targetRef.current ? window.getComputedStyle(targetRef.current) : null;
+      if (!pr || !tr) return;
+      setPosMetrics({
+        dx: Math.round(tr.left - pr.left),
+        dy: Math.round(tr.top - pr.top),
+        computedPos: cs?.position ?? p.position,
+        computedZ: cs?.zIndex ?? String(p.zIndex),
+      });
+    };
+    const raf = window.requestAnimationFrame(measure);
+    const t = window.setTimeout(measure, 160);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(t);
+    };
+  }, [p]);
 
   const set = <K extends keyof typeof posDefaults>(
     key: K,
@@ -962,10 +1220,10 @@ function PositionLab() {
 
           <div className="position-scroll-stage">
             <div className="position-scroll-content">
-              <div className="position-ancestor" style={{ position: p.parentPositioned ? 'relative' : 'static' }}>
+              <div ref={parentRef} className="position-ancestor" style={{ position: p.parentPositioned ? 'relative' : 'static' }}>
                 <span className="ancestor-label">Parent container · position: {p.parentPositioned ? 'relative (containing block)' : 'static'}</span>
                 <div className="position-placeholder">Normal flow slot</div>
-                <div className={`positioning-target position-${p.position}`} style={targetInsets}>
+                <div ref={targetRef} className={`positioning-target position-${p.position}`} style={targetInsets}>
                   <strong>Target</strong>
                   <small>{p.position}</small>
                 </div>
@@ -977,6 +1235,16 @@ function PositionLab() {
               <div className="position-filler" />
             </div>
           </div>
+
+          <MeasurementStrip
+            title="REAL CONTAINING BLOCK TELEMETRY"
+            metrics={[
+              { label: 'Computed position', value: posMetrics.computedPos, accent: 'violet' },
+              { label: 'Containing Block Offset', value: `x: ${posMetrics.dx}px · y: ${posMetrics.dy}px`, accent: 'cyan' },
+              { label: 'Computed z-index', value: posMetrics.computedZ },
+              { label: 'Containing Block', value: p.position === 'fixed' ? 'Viewport / Transform' : p.parentPositioned ? '.parent (relative)' : 'Initial Containing Block' },
+            ]}
+          />
 
           <LiveExperimentEditor
             html={html}

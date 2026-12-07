@@ -1737,3 +1737,67 @@ test('feedback API stores guest and authenticated feedback in MongoDB with valid
     setCookieStoreForTests(null);
   }
 });
+
+const { lessons, normalizeSavedIds } = require('../lib/lessons.ts');
+const {
+  getAllSubjects,
+  getAvailableConcepts,
+  getConceptByLessonId,
+  getReleasedSubjectById,
+  getReleasedSubjects,
+  getSubjectById,
+} = require('../lib/subjects.ts');
+
+test('Phase 2A Subject->Course->Concept model maps all existing HTML/CSS lessons and isolates planned concepts', () => {
+  const allSubjects = getAllSubjects();
+  assert.equal(allSubjects.length, 2);
+
+  const webDev = getSubjectById('web-development');
+  const python = getSubjectById('python');
+  assert.ok(webDev);
+  assert.ok(python);
+  assert.equal(webDev.status, 'available');
+  assert.equal(python.status, 'planned');
+
+  const available = getAvailableConcepts('web-development');
+  assert.ok(available.length > 130 && available.length <= lessons.length);
+  const lessonIdSet = new Set(lessons.map((l) => l.id));
+  for (const concept of available) {
+    assert.equal(concept.status, 'available');
+    assert.ok(concept.lessonId && lessonIdSet.has(concept.lessonId));
+  }
+  // No duplicate lessonIds within any single course
+  for (const course of webDev.courses) {
+    const ids = course.concepts.map((c) => c.lessonId).filter(Boolean);
+    assert.equal(new Set(ids).size, ids.length, `Duplicate concept in ${course.id}`);
+  }
+
+  // Planned JavaScript & Python concepts have null lessonId and visualizerTab
+  const jsCourse = webDev.courses.find((c) => c.id === 'web-javascript');
+  assert.ok(jsCourse && jsCourse.status === 'planned');
+  assert.ok(jsCourse.concepts.every((c) => c.status === 'planned' && c.lessonId === null));
+
+  const pythonConcepts = python.courses.flatMap((c) => c.concepts);
+  assert.equal(pythonConcepts.length, 7);
+  assert.ok(pythonConcepts.every((c) => c.status === 'planned' && c.lessonId === null));
+
+  // Reverse lookup & normalizeSavedIds backward compatibility
+  const flexConcept = getConceptByLessonId('flex-direction');
+  assert.ok(flexConcept);
+  assert.equal(flexConcept.subject.id, 'web-development');
+  assert.equal(flexConcept.concept.visualizerTab, 'Flexbox lab');
+  assert.deepEqual(normalizeSavedIds(['Semantic HTML', 'flex-direction']), [
+    'semantic',
+    'flex-direction',
+  ]);
+
+  // Release filter exposes only Web Development (HTML + CSS) and hides Python/JavaScript
+  const released = getReleasedSubjects();
+  assert.equal(released.length, 1);
+  assert.equal(released[0].id, 'web-development');
+  assert.deepEqual(
+    released[0].courses.map((c) => c.id),
+    ['web-html', 'web-css'],
+  );
+  assert.equal(getReleasedSubjectById('python'), undefined);
+});
